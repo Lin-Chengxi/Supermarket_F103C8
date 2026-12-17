@@ -23,6 +23,7 @@
 /* USER CODE BEGIN Includes */
 #include "oled.h"
 #include "servo.h"
+#include "telemetry.h"
 
 /* USER CODE END Includes */
 
@@ -34,14 +35,6 @@ typedef struct
   uint8_t active;
   uint32_t changedAt;
 } Sensor;
-
-typedef enum
-{
-  SYS_IDLE = 0,
-  SYS_PASS,
-  SYS_WARNING,
-  SYS_RESET
-} SystemState;
 /* USER CODE END PTD */
 
 /* Private define ------------------------------------------------------------*/
@@ -50,6 +43,7 @@ typedef enum
 #define SERVO_OPEN_ANGLE    90U
 #define DEBOUNCE_MS         20U
 #define RESET_HOLD_MS       1000U
+#define HEARTBEAT_MS        1000U
 /* USER CODE END PD */
 
 /* Private macro -------------------------------------------------------------*/
@@ -62,9 +56,11 @@ I2C_HandleTypeDef hi2c1;
 
 TIM_HandleTypeDef htim1;
 
+UART_HandleTypeDef huart1;
+
 /* USER CODE BEGIN PV */
 volatile uint32_t oledReady, frameCount;
-volatile uint32_t alarmCount, flowCount;  /* 两个计数独立，复位清零 */
+volatile uint32_t alarmCount, flowCount;  /* 涓や釜璁℃暟鐙珛锛屽浣嶆竻闆? */
 static Sensor tagInput, irInput;
 static SystemState sysState = SYS_IDLE;
 static uint8_t currentServoAngle = SERVO_CLOSE_ANGLE;
@@ -76,13 +72,14 @@ void SystemClock_Config(void);
 static void MX_GPIO_Init(void);
 static void MX_I2C1_Init(void);
 static void MX_TIM1_Init(void);
+static void MX_USART1_UART_Init(void);
 /* USER CODE BEGIN PFP */
 
 /* USER CODE END PFP */
 
 /* Private user code ---------------------------------------------------------*/
 /* USER CODE BEGIN 0 */
-/* 原始电平连续稳定 DEBOUNCE_MS 才切换状态，两路独立计时。 */
+/* 鍘熷鐢靛钩杩炵画绋冲畾 DEBOUNCE_MS 鎵嶅垏鎹㈢姸鎬侊紝涓よ矾鐙珛璁℃椂銆? */
 static uint8_t UpdateSensor(Sensor *s, uint8_t detected, uint32_t now)
 {
   if (detected != s->sample)
@@ -95,7 +92,7 @@ static uint8_t UpdateSensor(Sensor *s, uint8_t detected, uint32_t now)
   return 1;
 }
 
-/* 仅目标角度变化时更新 PWM 比较值。 */
+/* 浠呯洰鏍囪搴﹀彉鍖栨椂鏇存柊 PWM 姣旇緝鍊笺?? */
 static void SetGateAngle(uint8_t angle)
 {
   if (angle != currentServoAngle)
@@ -112,22 +109,33 @@ static void SetAlarmOutput(uint8_t on)
   HAL_GPIO_WritePin(BEEP_GPIO_Port, BEEP_Pin, level);
 }
 
-static void ShowStatus(SystemState state, uint8_t tag, uint8_t ir)
+static SystemSnapshot BuildSnapshot(uint32_t now)
 {
-  uint8_t alarmOn = (state == SYS_WARNING);
-  const char *sysText = (state == SYS_WARNING) ? "SYSTEM: WARNING" :
-                        ((state == SYS_PASS)   ? "SYSTEM: PASS"    : "SYSTEM: NORMAL");
+  SystemSnapshot snap;
+  snap.uptimeMs = now;
+  snap.state = sysState;
+  snap.tag = tagInput.active;
+  snap.ir = irInput.active;
+  snap.alarm = (sysState == SYS_WARNING) ? 1U : 0U;
+  snap.count = alarmCount;
+  snap.flow = flowCount;
+  snap.servoAngle = currentServoAngle;
+  return snap;
+}
 
+static void ShowStatus(const SystemSnapshot *snap)
+{
   OLED_Clear();
   OLED_ShowString(13, 0, "HEPTNOVA SECURITY");
-  OLED_ShowString(7, 2, sysText);
-  OLED_ShowString(7, 3, tag ? "TAG: DETECTED" : "TAG: NONE");
-  OLED_ShowString(7, 4, ir ? "IR: DETECTED" : "IR: CLEAR");
-  OLED_ShowString(7, 5, alarmOn ? "ALARM: ON" : "ALARM: OFF");
+  OLED_ShowString(7, 2, "SYSTEM: ");
+  OLED_ShowString(55, 2, Telemetry_SystemName(snap->state));
+  OLED_ShowString(7, 3, snap->tag ? "TAG: DETECTED" : "TAG: NONE");
+  OLED_ShowString(7, 4, snap->ir ? "IR: DETECTED" : "IR: CLEAR");
+  OLED_ShowString(7, 5, snap->alarm ? "ALARM: ON" : "ALARM: OFF");
   OLED_ShowString(7, 6, "COUNT: ");
-  OLED_ShowNum(49, 6, alarmCount, 3);
+  OLED_ShowNum(49, 6, snap->count, 3);
   OLED_ShowString(7, 7, "FLOW: ");
-  OLED_ShowNum(43, 7, flowCount, 3);
+  OLED_ShowNum(43, 7, snap->flow, 3);
   oledReady = OLED_Update() == HAL_OK;
   if (oledReady) ++frameCount;
 }
@@ -164,13 +172,20 @@ int main(void)
   MX_GPIO_Init();
   MX_I2C1_Init();
   MX_TIM1_Init();
+  MX_USART1_UART_Init();
   /* USER CODE BEGIN 2 */
   uint32_t powerOn = HAL_GetTick();
+  uint32_t lastHeartbeatAt = powerOn;
   uint8_t displayStarted = 0;
   SetAlarmOutput(0);
   Servo_Init(&htim1, TIM_CHANNEL_1);
   currentServoAngle = SERVO_CLOSE_ANGLE;
   Servo_SetAngle(SERVO_CLOSE_ANGLE);
+  Telemetry_Init(&huart1);
+  {
+    SystemSnapshot bootSnap = BuildSnapshot(powerOn);
+    Telemetry_SendEvent("BOOT", &bootSnap);
+  }
   /* USER CODE END 2 */
 
   /* Infinite loop */
@@ -186,6 +201,9 @@ int main(void)
     uint8_t tagChanged = UpdateSensor(&tagInput, tag, now);
     uint8_t irChanged = UpdateSensor(&irInput, ir, now);
     SystemState prevState = sysState;
+    uint8_t prevAlarm = (sysState == SYS_WARNING) ? 1U : 0U;
+    uint32_t prevCount = alarmCount;
+    uint32_t prevFlow = flowCount;
 
     switch (sysState)
     {
@@ -261,9 +279,11 @@ int main(void)
         break;
     }
 
-    /* 首次启动、传感器状态变化或显示状态变化时才刷新 OLED，屏幕离线时不阻塞主流程。 */
-    uint8_t viewChanged = (sysState != prevState) &&
-                          !(prevState == SYS_RESET && sysState == SYS_IDLE);
+    /* 棣栨鍚姩銆佷紶鎰熷櫒鐘舵?佸彉鍖栨垨鏄剧ず鐘舵?佸彉鍖栨椂鎵嶅埛鏂? OLED锛屽睆骞曠绾挎椂涓嶉樆濉炰富娴佺▼銆? */
+    SystemSnapshot snap = BuildSnapshot(now);
+
+    uint8_t viewChanged = (snap.state != prevState) &&
+                          !(prevState == SYS_RESET && snap.state == SYS_IDLE);
     uint8_t refresh = tagChanged || irChanged || viewChanged;
     if (!displayStarted && now - powerOn >= 80U)
     {
@@ -271,7 +291,31 @@ int main(void)
       oledReady = HAL_I2C_GetState(&hi2c1) == HAL_I2C_STATE_READY && OLED_Init() == HAL_OK;
       refresh = 1;
     }
-    if (refresh && oledReady) ShowStatus(sysState, tagInput.active, irInput.active);
+    if (refresh && oledReady) ShowStatus(&snap);
+
+    /* 串口事件上报：按优先级发送单行 JSON，与 OLED 共用同一状态快照。 */
+    if (!prevAlarm && snap.alarm)
+    {
+      Telemetry_SendEvent("ALARM_START", &snap);
+    }
+    else if (prevAlarm && !snap.alarm)
+    {
+      Telemetry_SendEvent("ALARM_END", &snap);
+    }
+    else if (snap.state != prevState || snap.count != prevCount || snap.flow != prevFlow)
+    {
+      Telemetry_SendEvent("STATE_CHANGE", &snap);
+    }
+    else if (tagChanged || irChanged)
+    {
+      Telemetry_SendEvent("SENSOR_CHANGE", &snap);
+    }
+
+    if (now - lastHeartbeatAt >= HEARTBEAT_MS)
+    {
+      lastHeartbeatAt = now;
+      Telemetry_SendEvent("HEARTBEAT", &snap);
+    }
   }
   /* USER CODE END 3 */
 }
@@ -418,6 +462,39 @@ static void MX_TIM1_Init(void)
 
   /* USER CODE END TIM1_Init 2 */
   HAL_TIM_MspPostInit(&htim1);
+
+}
+
+/**
+  * @brief USART1 Initialization Function
+  * @param None
+  * @retval None
+  */
+static void MX_USART1_UART_Init(void)
+{
+
+  /* USER CODE BEGIN USART1_Init 0 */
+
+  /* USER CODE END USART1_Init 0 */
+
+  /* USER CODE BEGIN USART1_Init 1 */
+
+  /* USER CODE END USART1_Init 1 */
+  huart1.Instance = USART1;
+  huart1.Init.BaudRate = 115200;
+  huart1.Init.WordLength = UART_WORDLENGTH_8B;
+  huart1.Init.StopBits = UART_STOPBITS_1;
+  huart1.Init.Parity = UART_PARITY_NONE;
+  huart1.Init.Mode = UART_MODE_TX_RX;
+  huart1.Init.HwFlowCtl = UART_HWCONTROL_NONE;
+  huart1.Init.OverSampling = UART_OVERSAMPLING_16;
+  if (HAL_UART_Init(&huart1) != HAL_OK)
+  {
+    Error_Handler();
+  }
+  /* USER CODE BEGIN USART1_Init 2 */
+
+  /* USER CODE END USART1_Init 2 */
 
 }
 
