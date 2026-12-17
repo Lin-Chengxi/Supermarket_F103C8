@@ -1,108 +1,98 @@
-# Supermaret_F103C8 — 基于 STM32 的超市安防系统（V0.1）
+# Supermaret_F103C8 — 基于 STM32 的超市安防监控系统（V0.3）
 
-> **English Summary**: A desktop supermarket anti-theft prototype built on **STM32F103C8T6** (HSI 8 MHz, STM32Cube HAL). The V0.1 firmware integrates an infrared passage sensor, a magnetic reed switch (simulating EAS tags), an SG90 servo (simulating an exit gate), onboard LED + active buzzer alarm, and a 0.96" I²C SSD1306 OLED display under a non-blocking 4-state machine (`SYS_IDLE`, `SYS_PASS`, `SYS_WARNING`, `SYS_RESET`).
-
----
-
-## 1. 项目简介
-
-本项目为面向零售出口防盗场景的嵌入式桌面原型系统，核心目标是区分**顾客正常通行**与**携带未拆除磁性防盗标签的商品通行**：
-- **仅红外检测到物体（无磁性标签）**：系统判定为正常通行，SG90 舵机由 `30°` 转至 `90°` 模拟开闸放行，物体离开并稳定 `1 s` 后自动回位关闸。
-- **红外与磁簧开关同时有效（带磁性标签）**：系统判定为异常报警，舵机保持或立即收回 `30°` 关闭位，同步启动蓝灯与有源蜂鸣器声光报警，并累计单次报警次数。
-
-详细运行逻辑请参阅 [docs/V0.1_运行逻辑说明.md](docs/V0.1_运行逻辑说明.md)。
+> **English Summary**: A complete desktop supermarket anti-theft & telemetry prototype built on **STM32F103C8T6** (HSI 8 MHz, STM32Cube HAL) and a **Python/Tkinter Windows Host Monitor (`HEPTNOVA SECURITY`)**. The system integrates an IR passage sensor, magnetic reed switch (simulating EAS tags), SG90 servo gate, LED + active buzzer alarm, 0.96" I²C SSD1306 OLED, non-blocking USART1 NDJSON telemetry (115200 8N1), and a local SQLite database with history query and CSV export.
 
 ---
 
-## 2. 硬件清单
+## 1. 系统架构
 
-| 类别 | 器件 / 型号 | 说明 |
-| :--- | :--- | :--- |
-| 主控芯片 | STM32F103C8T6 最小系统板 | Cortex-M3，HSI 8 MHz，64 KB Flash / 20 KB SRAM |
-| 标签检测 | 两线无源干簧管门磁 + 可拆卸磁铁 | 模拟商品防盗标签检测 |
-| 通行检测 | TCRT5000 红外反射模块 | 检测出口物体经过 |
-| 道闸执行 | SG90 9g 舵机 | 摇臂模拟出口道闸，独立 5 V 供电并与 MCU 共地 |
-| 声光提示 | 板载蓝色 LED + MH-FMD 有源蜂鸣器 | 低电平触发报警 |
-| 本地显示 | 0.96 英寸 4 针 I²C OLED（SSD1306） | 128×64，7 位地址 `0x3C` |
-| 调试烧录 | ST-LINK V2 + OpenOCD | SWD 三线连接（950 kHz，软件系统复位） |
+```text
+[PA0 磁簧 + PA1 红外] ──(20 ms 非阻塞消抖)──► [STM32F103C8T6 四态状态机]
+                                                   ├──► PA8 SG90 舵机 (30°关 / 90°开)
+                                                   ├──► PC13 蓝灯 + PB5 有源蜂鸣器
+                                                   ├──► PB6/PB7 I2C1 OLED (按需刷新)
+                                                   └──► PA9 USART1_TX (115200 8N1 NDJSON)
+                                                               │ (USB 转 TTL)
+                                                               ▼
+                                          [Windows 上位机 HEPTNOVA SECURITY]
+                                          ├── 串口后台读取线程 + 模拟数据模式
+                                          ├── 3000 ms 心跳超时与重连检测
+                                          ├── Tkinter 实时状态 / 时间 / 事件面板
+                                          └── SQLite 异步持久化 + 历史筛选 + CSV 导出
+```
+
+详细文档：
+- 全链路运行逻辑：[docs/系统运行逻辑说明.md](docs/系统运行逻辑说明.md)
+- V0.2 串口协议规范：[docs/V0.2_串口遥测协议与运行逻辑.md](docs/V0.2_串口遥测协议与运行逻辑.md)
+- V0.3 实物验收报告：[docs/V0.3_实物验收报告.md](docs/V0.3_实物验收报告.md)
+- 版本变更记录：[CHANGELOG.md](CHANGELOG.md)
 
 ---
 
-## 3. 引脚分配
+## 2. 硬件清单与引脚分配
 
-| 引脚 | 外设 / 宏定义 | 配置模式 | 连接对象与有效电平 |
+| 引脚 | 外设 / 宏定义 | 配置模式 | 连接对象与说明 |
 | :--- | :--- | :--- | :--- |
-| `PA0` | `GPIO_PIN_0` | 输入，内部上拉 | 两线无源门磁（另一端接 GND，低电平有效） |
-| `PA1` | `IR_SENSOR` | 输入，内部上拉 | 红外模块数字输出 DO（低电平有效） |
-| `PA8` | `TIM1_CH1` | 复用推挽，50 Hz PWM | SG90 舵机信号线（`30°`=833 μs，`90°`=1500 μs） |
+| `PA0` | `GPIO_PIN_0` | 输入，内部上拉 | 两线无源干簧管门磁（另一端接 GND，低电平有效） |
+| `PA1` | `IR_SENSOR` | 输入，内部上拉 | TCRT5000 红外模块数字输出 DO（低电平有效） |
+| `PA8` | `TIM1_CH1` | 复用推挽，50 Hz PWM | SG90 舵机信号线（独立 5 V 供电共地；`30°`=833 μs，`90°`=1500 μs） |
+| `PA9` | `USART1_TX` | 复用推挽，115200 8N1 | 接 USB 转 TTL 模块 `RXD`（与电脑共地） |
 | `PC13` | `LED` | 推挽输出 | 板载蓝色 LED（低电平点亮） |
 | `PB5` | `BEEP` | 推挽输出 | MH-FMD 有源蜂鸣器 I/O（低电平鸣叫） |
-| `PB6` | `I2C1_SCL` | 复用开漏，100 kHz | OLED 时钟线 |
-| `PB7` | `I2C1_SDA` | 复用开漏，100 kHz | OLED 数据线 |
-| `PA13/PA14` | `SWDIO / SWCLK` | Serial Wire | ST-LINK V2 调试下载接口 |
+| `PB6/PB7` | `I2C1_SCL / SDA` | 复用开漏，100 kHz | 0.96 英寸 SSD1306 OLED（7 位地址 `0x3C`） |
+| `PA13/PA14` | `SWDIO / SWCLK` | Serial Wire | ST-LINK V2 调试烧录接口（950 kHz，软件系统复位） |
 
 ---
 
-## 4. 系统运行逻辑
+## 3. 串口通信协议（V0.2）
 
-1. **上电初始化**：配置 8 MHz HSI 时钟、GPIO、I2C1 与 TIM1；初始化 LED 与蜂鸣器为高电平静默；启动 `TIM1_CH1` PWM 并将舵机固定于 `30°` 关闭位；上电满 `80 ms` 后初始化 OLED 并绘制待机画面。
-2. **双路独立消抖**：主循环全程不使用 `HAL_Delay()`，基于 `HAL_GetTick()` 对 `PA0` 与 `PA1` 分别执行 `20 ms` 连续稳定消抖（`UpdateSensor()`），无符号时间差免疫 32 位 tick 回绕。
-3. **输出与刷新节流**：
-   - `SetGateAngle()` 仅在目标角度变化时调用 `Servo_SetAngle()` 更新 `TIM1` 比较寄存器。
-   - `alarmCount` 与 `flowCount` 仅在进入对应状态的边沿递增一次，物体停留期间不重复累加。
-   - OLED 仅在首帧启动、传感器状态变化或界面显示状态切换时刷新；屏幕离线时不阻塞主循环。
-
----
-
-## 5. 四态状态机
-
-| 状态 | 含义 | 舵机位置 | 声光报警 | 转移规则 |
-| :--- | :--- | :--- | :--- | :--- |
-| `SYS_IDLE` | 待机 | `30°`（关） | 关闭 | 红外有效且无磁铁 → `SYS_PASS`；红外与磁铁同时有效 → `SYS_WARNING` |
-| `SYS_PASS` | 允许通行 | `90°`（开） | 关闭 | 通行中途检出磁铁 → `SYS_WARNING`；红外离开 → `SYS_RESET` |
-| `SYS_WARNING` | 异常报警 | `30°`（关） | **开启** | 红外与磁铁均稳定离开 → 解除报警并进入 `SYS_RESET` |
-| `SYS_RESET` | 状态恢复 | 暂保原位，满 1 s 回 `30°` | 关闭 | 持续无触发满 `1000 ms` → `SYS_IDLE`；期间再次检出物体 → 切入 `SYS_PASS` 或 `SYS_WARNING` |
+- **参数**：`115200 bps`，`8N1`，无硬件流控；单行 JSON，以 `\n` 分隔。
+- **示例帧**：
+  ```json
+  {"event":"HEARTBEAT","uptime_ms":12500,"system":"NORMAL","tag":false,"ir":false,"alarm":false,"count":0,"flow":2,"servo":30}
+  ```
+- **事件类型**：`BOOT`（上电启动）、`HEARTBEAT`（每 1000 ms 心跳）、`ALARM_START`（报警开始）、`ALARM_END`（报警结束）、`STATE_CHANGE`（状态/计数变化）、`SENSOR_CHANGE`（传感器状态变化）。
+- **时间规则**：STM32 仅上报 `uptime_ms` 运行毫秒数，真实日历时间戳由上位机接收时附加。
 
 ---
 
-## 6. 编译与烧录方法
+## 4. 上位机使用方法与数据库结构（`host_monitor/`）
 
-### 使用 STM32CubeIDE
-1. 在 **STM32CubeIDE 1.16.0** 中导入本工程目录（`File → Open Projects from File System...`）。
-2. 执行 `Project → Build Project` 生成 `Debug/Supermaret_F103C8.elf`。
-3. 使用工程内 [Supermaret_F103C8 Debug.cfg](Supermaret_F103C8%20Debug.cfg)（软件系统复位 `reset_config none`、950 kHz SWD）进行下载与调试。
-
-### 命令行一键烧录（Windows）
-确保 ST-LINK V2 已通过 SWDIO / SWCLK / GND 连接目标板，在工程根目录执行：
+### 启动上位机（Windows）
 ```bat
-flash.bat
+cd host_monitor
+pip install -r requirements.txt
+start_monitor.bat
 ```
-> 注：`flash.bat` 内默认指向 `D:\stm32cube\STM32CubeIDE_1.16.0\...`，若本机安装路径不同请先修改脚本内的 `PLUGINS` 变量。
+- **连接实机**：插入 USB 转 TTL → 点击「刷新端口」→ 选择对应 COM 口 → 点击「连接」。
+- **无硬件测试**：勾选「模拟数据模式（无需硬件）」→ 点击「连接」，并可勾选「模拟心跳中断」验证 3000 ms 超时离线与自动重连。
+
+### SQLite 数据库结构（`host_monitor/data/security_monitor.db`）
+- **`sessions` 表**：记录每次连接会话（`id`, `port`, `is_simulated`, `connected_at`, `disconnected_at`, `disconnect_reason`, `boot_time`, `boot_time_estimated`）。
+- **`events` 表**：记录全部遥测帧及上位机事件（`id`, `session_id`, `received_at`, `event_type`, `uptime_ms`, `system_state`, `tag`, `ir`, `alarm`, `count`, `flow`, `servo_angle`, `note`, `raw_json`），建有时间与事件类型索引，支持历史筛选与 UTF-8-BOM CSV 导出。
 
 ---
 
-## 7. 当前开发进度（v0.1.0）
+## 5. STM32 固件编译与烧录
 
-- [x] STM32F103C8T6 最小系统、HSI 8 MHz 时钟与 SWD 软件复位烧录链路
-- [x] 磁簧开关（PA0）与红外模块（PA1）20 ms 独立非阻塞消抖采集
-- [x] 板载 LED（PC13）与有源蜂鸣器（PB5）声光联动报警
-- [x] 0.96 英寸 SSD1306 OLED（I2C1 `0x3C`）1 KB 帧缓存驱动、按需刷新与离线容错
-- [x] SG90 舵机（TIM1_CH1 / PA8，50 Hz PWM）驱动与 `Servo_SetAngle()` 角度映射
-- [x] V0.1 四态非阻塞安防联调状态机（仅红外开闸、红外+磁铁关闸报警、离开延时复位）
+- **IDE 编译**：使用 STM32CubeIDE 1.16.0 导入工程目录，执行 `Build Project` 生成 `Debug/Supermaret_F103C8.elf`。
+- **一键烧录**：连接 ST-LINK V2 后在工程根目录执行 `flash.bat`（采用 `reset_config none` 软件系统复位）。
 
 ---
 
-## 8. 已知局限
+## 6. 功能完成状态（明确区分已验证与未完成）
 
-- **无实体门板与机械限位**：当前仅使用 SG90 摇臂模拟道闸，30°/90° 为 500～2500 μs 理论映射，尚未针对实体门体进行机械角度与负载标定。
-- **单开关量感知边界**：干簧管与单路红外无法区分紧贴连续通过的多件商品，也无法识别商品编码或付款状态；`COUNT` 与 `FLOW` 仅统计事件触发次数。
-- **无线通信与上位机未接入**：当前版本为纯本地嵌入式闭环，尚未接入 ESP8266 无线回传或上位机监控看板。
-- **未量化物理速度与距离上限**：尚未系统测定干簧管有效感应间距及高速连续通行的识别上限。
+### 已通过实物验收的功能（v0.3.0）
+- [x] STM32F103C8T6（HSI 8 MHz）核心板、SWD 软件复位烧录与本地安防闭环
+- [x] 磁簧开关（PA0）与红外检测（PA1）20 ms 独立非阻塞消抖
+- [x] 四态非阻塞状态机（`SYS_IDLE` / `SYS_PASS` / `SYS_WARNING` / `SYS_RESET`）及 1000 ms 恢复延时
+- [x] SG90 舵机（PA8，50 Hz PWM）仅在目标角度变化时更新，摇臂模拟开/关闸
+- [x] 板载 LED、有源蜂鸣器声光报警与 0.96" SSD1306 OLED 按需刷新（离线容错）
+- [x] USART1（PA9，115200 8N1）512 B 环形缓冲非阻塞单行 JSON 遥测，与 OLED 共用 `SystemSnapshot`
+- [x] Windows `HEPTNOVA SECURITY` 上位机：实时状态、时间信息（精确/估算启动时间、推断离线时间）、3000 ms 心跳超时与重连区分、SQLite 异步存储、历史查询、CSV 导出与模拟数据模式
 
----
-
-## 9. 后续开发路线
-
-- **V0.2**：装配实体模型门板并完成 SG90 实机角度与 `RESET_HOLD_MS` 延时标定，评估舵机供电余量。
-- **V0.3**：量化有效感应距离与高速连续通行表现，优化 OLED I²C 传输速率（如 400 kHz 快速模式或局部刷新）。
-- **V0.4**：评估升级 RFID/NFC（如 RC522）替代单一磁性开关，并扩展无线通信与上位机状态监控。
+### 尚未完成的功能（规划中）
+- [ ] 实体门板装配与 SG90 机械角度/限位标定
+- [ ] 上位机下行控制指令（远程开/关闸、计数清零、手动消音）
+- [ ] 干簧管有效感应间距与高速连续通行上限量化测试
+- [ ] RFID/NFC 多商品编码识别与无线（ESP8266/MQTT）云端监控

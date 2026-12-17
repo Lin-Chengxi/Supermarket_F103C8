@@ -37,6 +37,16 @@ Thumbs.db
 desktop.ini
 .vscode/
 
+# Python & host_monitor runtime data
+__pycache__/
+*.py[cod]
+host_monitor/data/
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+
 # Secrets & credentials
 .env
 .env.*
