@@ -1,0 +1,46 @@
+# Build outputs
+Debug/
+Release/
+build/
+*.o
+*.d
+*.su
+*.cyclo
+*.elf
+*.bin
+*.hex
+*.map
+*.list
+
+# STM32CubeIDE / Eclipse workspace & cache
+.metadata/
+.mxproject
+*.tmp
+*.bak
+*.orig
+*.log
+
+# Local backups & archives
+*.zip
+*.7z
+*.rar
+*.tar.gz
+
+# Course reports & Office temp files
+*.docx
+*.pdf
+~$*
+
+# OS & editor junk
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+
+# Secrets & credentials
+.env
+.env.*
+*.key
+*.pem
+*.token
+secrets.*
