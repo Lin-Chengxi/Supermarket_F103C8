@@ -110,7 +110,7 @@ class SimulatorThread(threading.Thread):
             "alarm": False,
             "count": 0,
             "flow": 0,
-            "servo": 30,
+            "servo": 90,
         }
 
         def make_msg(event: str) -> dict:
@@ -126,21 +126,21 @@ class SimulatorThread(threading.Thread):
             tick += 1
             step = tick % 14
             if step == 3:
-                state.update(system="PASS", ir=True, tag=False, alarm=False, servo=90)
+                state.update(system="PASS", ir=True, tag=False, alarm=False, servo=30)
                 state["flow"] += 1
                 self._emit(make_msg("STATE_CHANGE"))
             elif step == 5:
                 state.update(system="NORMAL", ir=False)
                 self._emit(make_msg("STATE_CHANGE"))
             elif step == 6:
-                state.update(servo=30)
+                state.update(servo=90)
                 self._emit(make_msg("STATE_CHANGE"))
             elif step == 9:
-                state.update(system="WARNING", ir=True, tag=True, alarm=True, servo=30)
+                state.update(system="WARNING", ir=True, tag=True, alarm=True, servo=90)
                 state["count"] += 1
                 self._emit(make_msg("ALARM_START"))
             elif step == 11:
-                state.update(system="NORMAL", ir=False, tag=False, alarm=False, servo=30)
+                state.update(system="NORMAL", ir=False, tag=False, alarm=False, servo=90)
                 self._emit(make_msg("ALARM_END"))
             self._emit(make_msg("HEARTBEAT"))
 

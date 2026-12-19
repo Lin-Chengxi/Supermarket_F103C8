@@ -525,7 +525,7 @@ class SecurityMonitorApp:
         self.var_tag.set("已检出标签" if frame.tag else "未检出")
         self.var_ir.set("检测到物体" if frame.ir else "无物体")
         self.var_alarm.set("报警中" if frame.alarm else "关闭")
-        gate_hint = "开闸" if frame.servo >= 60 else "关闸"
+        gate_hint = "开闸" if frame.servo < 60 else "关闸"
         self.var_servo.set(f"{frame.servo}° ({gate_hint})")
         self.var_count.set(str(frame.count))
         self.var_flow.set(str(frame.flow))

@@ -38,6 +38,9 @@ desktop.ini
 .vscode/
 
 # Python & host_monitor runtime data
+venv/
+.venv/
+env/
 __pycache__/
 *.py[cod]
 host_monitor/data/

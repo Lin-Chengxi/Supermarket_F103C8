@@ -39,8 +39,8 @@ typedef struct
 
 /* Private define ------------------------------------------------------------*/
 /* USER CODE BEGIN PD */
-#define SERVO_CLOSE_ANGLE   30U
-#define SERVO_OPEN_ANGLE    90U
+#define SERVO_CLOSE_ANGLE   90U
+#define SERVO_OPEN_ANGLE    30U
 #define DEBOUNCE_MS         20U
 #define RESET_HOLD_MS       1000U
 #define HEARTBEAT_MS        1000U
