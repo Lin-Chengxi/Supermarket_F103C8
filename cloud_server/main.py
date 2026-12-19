@@ -47,7 +47,7 @@ CORS_ORIGINS = [
 ]
 
 db = CloudDatabase(DB_PATH)
-app = FastAPI(title="HEPTNOVA SECURITY Cloud API", version="0.5.0")
+app = FastAPI(title="HEPTNOVA SECURITY Cloud API", version="1.0.0")
 
 app.add_middleware(
     CORSMiddleware,

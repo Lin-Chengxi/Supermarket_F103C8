@@ -2,6 +2,11 @@
 
 本项目版本变更记录遵循语义化版本规范。
 
+## [v1.0.0] - 2026-12-19
+
+### Milestone (MVP 正式版)
+- **HEPTNOVA SECURITY 超市安防系统 V1.0.0 MVP 正式发布**：整合 `v0.1.0`～`v0.5.0` 全链路能力，完成 STM32F103C8T6 嵌入式闭环、实体门机械联动（90° 关门 / 30° 逆时针开门）、USART1 单行 JSON 遥测、Windows 桌面监控上位机（SQLite + 断网续传 + 默认心跳日志过滤）、阿里云 FastAPI + SQLite 云端后端及 `https://www.heptnova.com/security-monitor.html` 监控子页面端到端验收。
+
 ## [v0.5.0] - 2026-12-19
 
 ### Added

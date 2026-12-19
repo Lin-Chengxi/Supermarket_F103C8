@@ -1,6 +1,6 @@
 # HEPTNOVA SECURITY — 基于 STM32 的超市安防系统
 
-> **最新版本**：`V0.5`（Git Tag: `v0.5.0`）　｜　**云端联合验收日期**：`2026-12-19`
+> **当前正式版本**：`V1.0.0`（MVP Release，Git Tag: `v1.0.0`）　｜　**整机与云端联合验收日期**：`2026-12-19`
 >
 > **English Summary**: **HEPTNOVA SECURITY** is a desktop supermarket anti-theft & telemetry prototype built on **STM32F103C8T6** (HSI 8 MHz, STM32Cube HAL) and a **Python/Tkinter Windows Host Monitor**. It integrates magnetic tag sensing, infrared passage detection, LED + active buzzer alarms, a 0.96" I²C SSD1306 OLED, an SG90 servo-driven physical exit door, non-blocking USART1 NDJSON telemetry (`115200 8N1`), and SQLite historical storage with CSV export.
 
