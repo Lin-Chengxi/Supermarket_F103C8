@@ -1,0 +1,7 @@
+{
+  "enabled": false,
+  "server_url": "https://www.heptnova.com",
+  "device_id": "HEPTNOVA-GATE-01",
+  "api_key": "REPLACE_WITH_YOUR_DEVICE_INGEST_API_KEY",
+  "heartbeat_interval_sec": 5
+}

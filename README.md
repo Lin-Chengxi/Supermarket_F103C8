@@ -1,6 +1,6 @@
 # HEPTNOVA SECURITY — 基于 STM32 的超市安防系统
 
-> **最终版本**：`V0.4`（Git Tag: `v0.4.0`）　｜　**功能验收完成日期**：`2026-12-19`
+> **最新版本**：`V0.5`（Git Tag: `v0.5.0`）　｜　**云端联合验收日期**：`2026-12-19`
 >
 > **English Summary**: **HEPTNOVA SECURITY** is a desktop supermarket anti-theft & telemetry prototype built on **STM32F103C8T6** (HSI 8 MHz, STM32Cube HAL) and a **Python/Tkinter Windows Host Monitor**. It integrates magnetic tag sensing, infrared passage detection, LED + active buzzer alarms, a 0.96" I²C SSD1306 OLED, an SG90 servo-driven physical exit door, non-blocking USART1 NDJSON telemetry (`115200 8N1`), and SQLite historical storage with CSV export.
 
@@ -28,6 +28,9 @@
 - 系统运行逻辑说明：[docs/SYSTEM_LOGIC.md](docs/SYSTEM_LOGIC.md)
 - 串口通信协议规范：[docs/COMMUNICATION_PROTOCOL.md](docs/COMMUNICATION_PROTOCOL.md)
 - 测试与验收报告：[docs/TEST_REPORT.md](docs/TEST_REPORT.md)
+- V0.5 云端 API 规范：[docs/V0.5_API_SPEC.md](docs/V0.5_API_SPEC.md)
+- V0.5 宝塔部署与安全指南：[docs/V0.5_BAOTA_DEPLOY_AND_SECURITY.md](docs/V0.5_BAOTA_DEPLOY_AND_SECURITY.md)
+- V0.5 端到端测试报告：[docs/V0.5_TEST_REPORT.md](docs/V0.5_TEST_REPORT.md)
 - 版本变更记录：[CHANGELOG.md](CHANGELOG.md)
 
 ---

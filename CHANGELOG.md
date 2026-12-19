@@ -2,6 +2,15 @@
 
 本项目版本变更记录遵循语义化版本规范。
 
+## [v0.5.0] - 2026-12-19
+
+### Added
+- 新增云端数据同步后端 `cloud_server/`（FastAPI + SQLite WAL），实现读写分离鉴权（`X-Device-API-Key` 与 `Bearer VIEWER_ACCESS_TOKEN`）、按 `event_id` 严格去重、`HEARTBEAT` 在线状态更新、滑动窗口限流与 UTF-8-BOM CSV 导出。
+- 新增响应式云端安防监控页面 `web_frontend/security-monitor.html`（与 `www.heptnova.com` 一致的 Frutiger Aero 视窗风格），支持身份验证、实时 KPI、14 日通行/报警趋势图、历史筛选与 CSV 导出（只读监控，不含远程控制）。
+- 升级 Windows 上位机 `host_monitor/`：新增可独立关闭的非阻塞后台同步模块 `cloud_sync.py`、本地 SQLite 持久化待上传队列 `cloud_queue`（断网续传与自动补传）、手动导入本地历史、模拟数据防上传拦截，以及事件日志「隐藏 HEARTBEAT 心跳」默认过滤开关。
+- 新增 V0.5 专题文档：`docs/V0.5_API_SPEC.md`、`docs/V0.5_BAOTA_DEPLOY_AND_SECURITY.md`、`docs/V0.5_TEST_REPORT.md` 与端到端测试脚本 `cloud_server/test_v05_e2e.py`。
+- 完成阿里云宝塔面板后端部署、`www.heptnova.com` HTTPS 反向代理及整机云端联合验收。
+
 ## [v0.4.0] - 2026-12-19
 
 ### Changed

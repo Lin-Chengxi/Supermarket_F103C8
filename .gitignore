@@ -44,6 +44,8 @@ env/
 __pycache__/
 *.py[cod]
 host_monitor/data/
+host_monitor/config/cloud_config.json
+cloud_server/data/
 *.db
 *.db-wal
 *.db-shm

@@ -1,0 +1,478 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>HEPTNOVA SECURITY 云端安防监控中心 - MILLENNIUM.OS</title>
+  <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
+  <link rel="alternate icon" href="./favicon.ico" />
+  <style>
+    :root {
+      --bg-top: #0c76d6;
+      --bg-mid: #3ec0f2;
+      --bg-bot: #baf5e6;
+      --glass: rgba(224, 246, 255, 0.86);
+      --glass-inset: rgba(246, 252, 255, 0.94);
+      --border: #1e6292;
+      --border-soft: rgba(30, 98, 146, 0.28);
+      --text: #0b263b;
+      --muted: #2d5d7f;
+      --accent: #0088d4;
+      --ok: #15803d;
+      --ok-bg: #dcfce7;
+      --warn: #b45309;
+      --warn-bg: #fef3c7;
+      --danger: #b91c1c;
+      --danger-bg: #fee2e2;
+      --shadow: rgba(5, 42, 74, 0.32);
+    }
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      min-height: 100%;
+      overflow-x: hidden;
+      font-family: "JetBrains Mono", "PingFang SC", "Microsoft YaHei UI", sans-serif;
+      color: var(--text);
+      background:
+        radial-gradient(circle at 14% 16%, rgba(255, 255, 255, 0.45) 0%, transparent 32%),
+        radial-gradient(circle at 86% 80%, rgba(140, 255, 200, 0.35) 0%, transparent 38%),
+        linear-gradient(165deg, var(--bg-top) 0%, var(--bg-mid) 52%, var(--bg-bot) 100%);
+      padding: 18px 12px 36px;
+    }
+    .bubble {
+      position: fixed; border-radius: 50%; pointer-events: none; z-index: 0;
+      background: radial-gradient(circle at 30% 30%, rgba(255,255,255,0.75) 0%, rgba(168,242,255,0.2) 65%, rgba(255,255,255,0.5) 100%);
+      border: 1px solid rgba(255, 255, 255, 0.6);
+    }
+    .b1 { width: 110px; height: 110px; top: 7%; left: 5%; }
+    .b2 { width: 64px; height: 64px; bottom: 12%; right: 6%; }
+    .b3 { width: 42px; height: 42px; top: 30%; right: 12%; }
+
+    .win {
+      position: relative; z-index: 1; max-width: 1160px; margin: 0 auto;
+      background: var(--glass);
+      backdrop-filter: blur(14px) saturate(165%);
+      -webkit-backdrop-filter: blur(14px) saturate(165%);
+      border: 1.5px solid var(--border); border-radius: 8px; overflow: hidden;
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.92), 0 14px 36px var(--shadow), 4px 4px 0 var(--shadow);
+    }
+    .titlebar {
+      position: relative; padding: 10px 14px;
+      background: linear-gradient(180deg, #43c2f8 0%, #097fd1 52%, #055ba3 100%);
+      color: #ffffff; font-size: 13px; font-weight: 700;
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px;
+      border-bottom: 1.5px solid var(--border);
+      text-shadow: 0 1px 2px rgba(0, 0, 0, 0.3);
+    }
+    .titlebar-right { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .content { padding: 16px; }
+
+    .badge {
+      display: inline-block; padding: 3px 10px; border-radius: 999px; font-size: 12px; font-weight: 700;
+      background: rgba(255, 255, 255, 0.88); color: var(--text); border: 1px solid var(--border);
+      text-shadow: none;
+    }
+    .badge.ok { background: var(--ok-bg); color: var(--ok); border-color: #16a34a; }
+    .badge.warn { background: var(--warn-bg); color: var(--warn); border-color: #d97706; }
+    .badge.danger { background: var(--danger-bg); color: var(--danger); border-color: #dc2626; }
+
+    button, input, select {
+      font: inherit; font-size: 13px; color: var(--text);
+      background: #ffffff; border: 1.2px solid var(--border); border-radius: 6px; padding: 6px 11px;
+    }
+    button {
+      cursor: pointer; color: #ffffff; font-weight: 700;
+      background: linear-gradient(180deg, #34b5f5 0%, #0774c4 100%);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.5);
+    }
+    button:hover { filter: brightness(1.06); }
+    button.secondary {
+      background: linear-gradient(180deg, #f8fdff 0%, #d8eef9 100%);
+      color: var(--text);
+    }
+
+    .card {
+      background: var(--glass-inset); border: 1.2px solid var(--border-soft);
+      border-radius: 8px; padding: 14px; margin-bottom: 14px;
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.9);
+    }
+    .card h2 {
+      margin: 0 0 10px; font-size: 14px; color: var(--text);
+      padding-bottom: 6px; border-bottom: 1px dashed var(--border-soft);
+    }
+    .auth-box { max-width: 440px; margin: 36px auto; }
+    .auth-box input { width: 100%; margin: 10px 0 12px; }
+    .error-msg { color: var(--danger); font-size: 12.5px; margin-top: 8px; font-weight: 600; }
+
+    .note-banner {
+      font-size: 12px; color: var(--muted); background: #e0f2fe;
+      border: 1px solid #7dd3fc; border-radius: 6px; padding: 8px 12px; margin-bottom: 14px;
+    }
+    .grid-4 { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px; margin-bottom: 14px; }
+    .kpi {
+      background: var(--glass-inset); border: 1.2px solid var(--border-soft);
+      border-radius: 8px; padding: 12px 14px;
+    }
+    .kpi .label { font-size: 12px; color: var(--muted); }
+    .kpi .val { font-size: 22px; font-weight: 700; margin-top: 4px; }
+    .kpi .sub { font-size: 12px; color: var(--muted); margin-top: 4px; }
+
+    .grid-2 { display: grid; grid-template-columns: 1.35fr 1fr; gap: 14px; }
+    @media (max-width: 860px) { .grid-2 { grid-template-columns: 1fr; } }
+
+    .toolbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 10px; font-size: 13px; }
+    .table-wrap { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+    th, td { padding: 7px 9px; border-bottom: 1px solid var(--border-soft); text-align: left; white-space: nowrap; }
+    th { color: var(--muted); font-weight: 700; background: rgba(186, 230, 253, 0.45); }
+    tr:hover td { background: rgba(186, 230, 253, 0.25); }
+    canvas { width: 100%; height: 230px; display: block; background: #ffffff; border: 1px solid var(--border-soft); border-radius: 6px; }
+    .hidden { display: none !important; }
+    .footer-links { text-align: right; font-size: 12px; color: var(--muted); margin-top: 6px; }
+    .footer-links a { color: var(--accent); text-decoration: none; font-weight: 600; }
+    .footer-links a:hover { text-decoration: underline; }
+  </style>
+</head>
+<body>
+  <div class="bubble b1"></div>
+  <div class="bubble b2"></div>
+  <div class="bubble b3"></div>
+
+  <div class="win">
+    <div class="titlebar">
+      <span>HEPTNOVA SECURITY // 云端安防监控中心</span>
+      <div class="titlebar-right">
+        <span id="onlineBadge" class="badge">未登录</span>
+        <span id="lastRefresh" class="badge">同步时间：--</span>
+        <button id="btnRefresh" class="secondary hidden" onclick="refreshAll()">立即刷新</button>
+        <button id="btnLogout" class="secondary hidden" onclick="logout()">退出登录</button>
+      </div>
+    </div>
+
+    <div class="content">
+      <!-- 身份验证区：查询令牌由用户输入，不写入前端源码 -->
+      <section id="authSection" class="card auth-box">
+        <h2>管理员身份验证</h2>
+        <p style="font-size:12.5px;color:var(--muted);margin:0;">
+          详细运行记录与报警历史仅对授权用户开放，请输入服务器配置的只读查看令牌（Viewer Token）。
+        </p>
+        <input id="tokenInput" type="password" placeholder="请输入查看令牌..." autocomplete="off" />
+        <button style="width:100%;" onclick="login()">验证并进入监控中心</button>
+        <div id="authErr" class="error-msg"></div>
+      </section>
+
+      <!-- 主监控界面 -->
+      <main id="dashboard" class="hidden">
+        <div class="note-banner">
+          只读监控面板（不提供远程舵机或关门控制）：设备离线状态基于心跳超时推断，并非精确断电时间；门控状态为舵机目标状态而非独立门位传感器实测值；疑似异常通行事件仅用于复核，不直接认定为盗窃行为。
+        </div>
+
+        <div class="grid-4">
+          <div class="kpi">
+            <div class="label">系统实时状态</div>
+            <div id="kpiSystem" class="val">--</div>
+            <div id="kpiGate" class="sub">舵机目标状态：--</div>
+          </div>
+          <div class="kpi">
+            <div class="label">最近通信时间</div>
+            <div id="kpiLastSeen" class="val" style="font-size:15px;">--</div>
+            <div id="kpiDevice" class="sub">设备编号：--</div>
+          </div>
+          <div class="kpi">
+            <div class="label">今日正常通行次数</div>
+            <div id="kpiTodayPass" class="val" style="color:var(--accent);">0</div>
+            <div id="kpiTotalFlow" class="sub">设备累计通行：--</div>
+          </div>
+          <div class="kpi">
+            <div class="label">今日疑似异常报警次数</div>
+            <div id="kpiTodayAlarm" class="val" style="color:var(--danger);">0</div>
+            <div id="kpiTotalCount" class="sub">设备累计报警：--</div>
+          </div>
+        </div>
+
+        <div class="grid-2">
+          <section class="card">
+            <h2>近 14 日通行与疑似异常报警趋势</h2>
+            <canvas id="trendCanvas" width="640" height="230"></canvas>
+          </section>
+          <section class="card">
+            <h2>最近疑似异常报警记录</h2>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr><th>事件发生时间</th><th>设备</th><th>舵机目标</th><th>累计报警</th></tr>
+                </thead>
+                <tbody id="recentAlarmsBody">
+                  <tr><td colspan="4" style="color:var(--muted);">暂无报警记录</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </section>
+        </div>
+
+        <section class="card">
+          <h2>历史事件列表</h2>
+          <div class="toolbar">
+            <label>日期：</label>
+            <input id="filterDate" type="date" />
+            <label>事件类型：</label>
+            <select id="filterEvent">
+              <option value="ALL">全部事件</option>
+              <option value="BOOT">BOOT（设备启动）</option>
+              <option value="STATE_CHANGE">STATE_CHANGE（状态变化）</option>
+              <option value="SENSOR_CHANGE">SENSOR_CHANGE（传感器变化）</option>
+              <option value="ALARM_START">ALARM_START（报警开始）</option>
+              <option value="ALARM_END">ALARM_END（报警结束）</option>
+              <option value="RECONNECTED">RECONNECTED（恢复重连）</option>
+              <option value="HEARTBEAT_TIMEOUT">HEARTBEAT_TIMEOUT（心跳超时）</option>
+              <option value="USER_DISCONNECT">USER_DISCONNECT（主动断开）</option>
+            </select>
+            <button onclick="loadEvents()">查询</button>
+            <button class="secondary" onclick="resetFilters()">重置</button>
+            <button class="secondary" onclick="exportCsv()">导出 CSV</button>
+            <span id="eventsTotal" style="margin-left:auto;color:var(--muted);font-size:12px;">共 0 条</span>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>事件发生时间</th>
+                  <th>服务器接收时间</th>
+                  <th>事件类型</th>
+                  <th>系统状态</th>
+                  <th>磁性标签</th>
+                  <th>红外</th>
+                  <th>报警</th>
+                  <th>舵机目标</th>
+                  <th>报警/通行</th>
+                  <th>来源</th>
+                </tr>
+              </thead>
+              <tbody id="eventsBody">
+                <tr><td colspan="10" style="color:var(--muted);">加载中...</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+      </main>
+
+      <div class="footer-links">
+        <a href="./index.html">返回 HEPTNOVA 主页</a> ·
+        <a href="./store-security-progress.html">查看开发进度页</a>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const TOKEN_KEY = "heptnova_viewer_token";
+    let pollTimer = null;
+
+    function getToken() { return sessionStorage.getItem(TOKEN_KEY) || ""; }
+
+    async function apiFetch(url) {
+      const resp = await fetch(url, {
+        headers: { "Authorization": "Bearer " + getToken() }
+      });
+      if (resp.status === 401 || resp.status === 403) {
+        logout("身份凭据无效或已过期，请重新登录。");
+        throw new Error("Unauthorized");
+      }
+      if (!resp.ok) throw new Error("HTTP " + resp.status);
+      return resp;
+    }
+
+    async function login() {
+      const token = document.getElementById("tokenInput").value.trim();
+      const errEl = document.getElementById("authErr");
+      errEl.textContent = "";
+      if (!token) { errEl.textContent = "请输入查看令牌。"; return; }
+      sessionStorage.setItem(TOKEN_KEY, token);
+      try {
+        await apiFetch("/api/security/status");
+        showDashboard();
+      } catch (e) {
+        sessionStorage.removeItem(TOKEN_KEY);
+        errEl.textContent = "验证失败，请核对查看令牌是否正确。";
+      }
+    }
+
+    function logout(msg) {
+      sessionStorage.removeItem(TOKEN_KEY);
+      if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
+      document.getElementById("dashboard").classList.add("hidden");
+      document.getElementById("btnRefresh").classList.add("hidden");
+      document.getElementById("btnLogout").classList.add("hidden");
+      document.getElementById("authSection").classList.remove("hidden");
+      document.getElementById("onlineBadge").textContent = "未登录";
+      document.getElementById("onlineBadge").className = "badge";
+      if (msg) document.getElementById("authErr").textContent = msg;
+    }
+
+    function showDashboard() {
+      document.getElementById("authSection").classList.add("hidden");
+      document.getElementById("dashboard").classList.remove("hidden");
+      document.getElementById("btnRefresh").classList.remove("hidden");
+      document.getElementById("btnLogout").classList.remove("hidden");
+      refreshAll();
+      if (!pollTimer) pollTimer = setInterval(refreshAll, 5000);
+    }
+
+    async function refreshAll() {
+      try {
+        await Promise.all([loadStatus(), loadStats(), loadEvents()]);
+        document.getElementById("lastRefresh").textContent =
+          "刷新：" + new Date().toLocaleTimeString("zh-CN", { hour12: false });
+      } catch (e) { /* handled */ }
+    }
+
+    async function loadStatus() {
+      const data = await (await apiFetch("/api/security/status")).json();
+      const badge = document.getElementById("onlineBadge");
+      if (!data.devices || data.devices.length === 0) {
+        badge.textContent = "暂无已上报设备";
+        badge.className = "badge warn";
+        return;
+      }
+      const d = data.devices[0];
+      if (d.online) {
+        badge.textContent = "设备在线";
+        badge.className = "badge ok";
+      } else {
+        badge.textContent = "离线（超时推断）";
+        badge.className = "badge warn";
+      }
+      const sysEl = document.getElementById("kpiSystem");
+      sysEl.textContent = d.system || "--";
+      sysEl.style.color = d.system === "WARNING" ? "var(--danger)" : (d.system === "PASS" ? "var(--accent)" : "var(--ok)");
+      document.getElementById("kpiGate").textContent =
+        `舵机目标：${d.servo}° (${d.servo_target_state === "OPEN" ? "开门目标" : "关门目标"})`;
+      document.getElementById("kpiLastSeen").textContent = d.last_server_received_at || "--";
+      document.getElementById("kpiDevice").textContent = `设备编号：${d.device_id}`;
+      document.getElementById("kpiTotalFlow").textContent = `设备累计通行：${d.flow}`;
+      document.getElementById("kpiTotalCount").textContent = `设备累计报警：${d.count}`;
+    }
+
+    async function loadStats() {
+      const data = await (await apiFetch("/api/security/statistics?days=14")).json();
+      document.getElementById("kpiTodayPass").textContent = data.today_pass_count;
+      document.getElementById("kpiTodayAlarm").textContent = data.today_alarm_count;
+
+      const tbody = document.getElementById("recentAlarmsBody");
+      if (!data.recent_alarms || data.recent_alarms.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="4" style="color:var(--muted);">暂无疑似异常报警记录</td></tr>';
+      } else {
+        tbody.innerHTML = data.recent_alarms.map(a => `
+          <tr>
+            <td>${a.event_time}</td>
+            <td>${a.device_id}</td>
+            <td>${a.servo}° (${a.servo_target_state})</td>
+            <td>${a.count}</td>
+          </tr>`).join("");
+      }
+      drawTrendChart(data.daily_trend || []);
+    }
+
+    async function loadEvents() {
+      const dateVal = document.getElementById("filterDate").value;
+      const evVal = document.getElementById("filterEvent").value;
+      const qs = new URLSearchParams({ limit: "120" });
+      if (dateVal) qs.set("date", dateVal);
+      if (evVal && evVal !== "ALL") qs.set("event", evVal);
+
+      const data = await (await apiFetch("/api/security/events?" + qs.toString())).json();
+      document.getElementById("eventsTotal").textContent = `共 ${data.total} 条（显示最新 ${data.items.length} 条）`;
+      const tbody = document.getElementById("eventsBody");
+      if (!data.items || data.items.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="10" style="color:var(--muted);">无匹配记录</td></tr>';
+        return;
+      }
+      tbody.innerHTML = data.items.map(r => `
+        <tr>
+          <td>${r.event_time}</td>
+          <td>${r.server_received_at}</td>
+          <td>${r.event}</td>
+          <td>${r.system}</td>
+          <td>${r.tag ? "有" : "无"}</td>
+          <td>${r.ir ? "有" : "无"}</td>
+          <td>${r.alarm ? "开启" : "关闭"}</td>
+          <td>${r.servo}° (${r.servo_target_state})</td>
+          <td>${r.count} / ${r.flow}</td>
+          <td>${r.source}</td>
+        </tr>`).join("");
+    }
+
+    function resetFilters() {
+      document.getElementById("filterDate").value = "";
+      document.getElementById("filterEvent").value = "ALL";
+      loadEvents();
+    }
+
+    async function exportCsv() {
+      const dateVal = document.getElementById("filterDate").value;
+      const evVal = document.getElementById("filterEvent").value;
+      const qs = new URLSearchParams();
+      if (dateVal) qs.set("date", dateVal);
+      if (evVal && evVal !== "ALL") qs.set("event", evVal);
+      const resp = await apiFetch("/api/security/events/export.csv?" + qs.toString());
+      const blob = await resp.blob();
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = `heptnova_security_events_${new Date().toISOString().slice(0,10)}.csv`;
+      a.click();
+      URL.revokeObjectURL(a.href);
+    }
+
+    function drawTrendChart(trend) {
+      const canvas = document.getElementById("trendCanvas");
+      const ctx = canvas.getContext("2d");
+      const W = canvas.width, H = canvas.height;
+      ctx.clearRect(0, 0, W, H);
+      if (!trend.length) return;
+
+      const pad = { top: 26, right: 16, bottom: 32, left: 36 };
+      const plotW = W - pad.left - pad.right;
+      const plotH = H - pad.top - pad.bottom;
+      const maxVal = Math.max(4, ...trend.map(t => Math.max(t.pass_count, t.alarm_count)));
+
+      ctx.strokeStyle = "#cbd5e1";
+      ctx.lineWidth = 1;
+      ctx.fillStyle = "#2d5d7f";
+      ctx.font = "11px sans-serif";
+      for (let i = 0; i <= 4; i++) {
+        const y = pad.top + (plotH * i) / 4;
+        ctx.beginPath(); ctx.moveTo(pad.left, y); ctx.lineTo(W - pad.right, y); ctx.stroke();
+        ctx.fillText(String(Math.round(maxVal * (1 - i / 4))), 6, y + 4);
+      }
+
+      const groupW = plotW / trend.length;
+      const barW = Math.max(4, Math.min(14, groupW * 0.34));
+      trend.forEach((t, idx) => {
+        const cx = pad.left + idx * groupW + groupW / 2;
+        const hPass = (t.pass_count / maxVal) * plotH;
+        const hAlarm = (t.alarm_count / maxVal) * plotH;
+
+        ctx.fillStyle = "#0088d4";
+        ctx.fillRect(cx - barW - 1, pad.top + plotH - hPass, barW, hPass);
+
+        ctx.fillStyle = "#dc2626";
+        ctx.fillRect(cx + 1, pad.top + plotH - hAlarm, barW, hAlarm);
+
+        if (idx % 2 === 0 || idx === trend.length - 1) {
+          ctx.fillStyle = "#2d5d7f";
+          ctx.fillText(t.date.slice(5), cx - 14, H - 10);
+        }
+      });
+
+      ctx.fillStyle = "#0088d4"; ctx.fillRect(pad.left, 8, 10, 10);
+      ctx.fillStyle = "#0b263b"; ctx.fillText("正常通行", pad.left + 14, 17);
+      ctx.fillStyle = "#dc2626"; ctx.fillRect(pad.left + 84, 8, 10, 10);
+      ctx.fillStyle = "#0b263b"; ctx.fillText("疑似异常报警", pad.left + 98, 17);
+    }
+
+    if (getToken()) {
+      apiFetch("/api/security/status").then(() => showDashboard()).catch(() => {});
+    }
+  </script>
+</body>
+</html>

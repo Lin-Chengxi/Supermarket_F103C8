@@ -60,6 +60,19 @@ class MonitorStorage:
 
                 CREATE INDEX IF NOT EXISTS idx_events_received_at ON events(received_at);
                 CREATE INDEX IF NOT EXISTS idx_events_type ON events(event_type);
+
+                CREATE TABLE IF NOT EXISTS cloud_queue (
+                    event_id TEXT PRIMARY KEY,
+                    payload_json TEXT NOT NULL,
+                    status TEXT NOT NULL DEFAULT 'pending',
+                    retry_count INTEGER NOT NULL DEFAULT 0,
+                    last_error TEXT,
+                    created_at TEXT NOT NULL,
+                    synced_at TEXT
+                );
+
+                CREATE INDEX IF NOT EXISTS idx_cloud_queue_status
+                    ON cloud_queue(status, created_at ASC);
                 """
             )
             conn.commit()
@@ -163,6 +176,7 @@ class MonitorStorage:
         event_type: str = "ALL",
         date_prefix: str = "",
         limit: int = 500,
+        exclude_heartbeat: bool = False,
     ) -> List[Dict[str, Any]]:
         self.flush()
         sql = "SELECT * FROM events WHERE 1=1"
@@ -170,6 +184,8 @@ class MonitorStorage:
         if event_type and event_type != "ALL":
             sql += " AND event_type = ?"
             params.append(event_type)
+        elif exclude_heartbeat:
+            sql += " AND event_type != 'HEARTBEAT'"
         if date_prefix:
             sql += " AND received_at LIKE ?"
             params.append(f"{date_prefix.strip()}%")
@@ -213,6 +229,93 @@ class MonitorStorage:
             for row in rows:
                 writer.writerow(row)
         return len(rows)
+
+    # ---------------- V0.5 云端持久化待上传队列 ----------------
+    def enqueue_cloud_event(self, event_id: str, payload_json: str, created_at: str) -> None:
+        self._write_q.put(
+            (
+                """
+                INSERT OR IGNORE INTO cloud_queue (event_id, payload_json, status, created_at)
+                VALUES (?, ?, 'pending', ?)
+                """,
+                (event_id, payload_json, created_at),
+            )
+        )
+
+    def fetch_pending_cloud_events(self, limit: int = 20) -> List[Dict[str, Any]]:
+        self.flush()
+        conn = self._connect()
+        try:
+            rows = conn.execute(
+                """
+                SELECT event_id, payload_json, retry_count
+                FROM cloud_queue
+                WHERE status = 'pending'
+                ORDER BY created_at ASC
+                LIMIT ?
+                """,
+                (limit,),
+            ).fetchall()
+            return [dict(r) for r in rows]
+        finally:
+            conn.close()
+
+    def mark_cloud_synced(self, event_ids: List[str], synced_at: str) -> None:
+        if not event_ids:
+            return
+        conn = self._connect()
+        try:
+            conn.executemany(
+                "UPDATE cloud_queue SET status = 'synced', synced_at = ?, last_error = NULL WHERE event_id = ?",
+                [(synced_at, eid) for eid in event_ids],
+            )
+            conn.commit()
+        finally:
+            conn.close()
+
+    def mark_cloud_failed(self, event_ids: List[str], error_msg: str) -> None:
+        if not event_ids:
+            return
+        conn = self._connect()
+        try:
+            conn.executemany(
+                "UPDATE cloud_queue SET retry_count = retry_count + 1, last_error = ? WHERE event_id = ?",
+                [(error_msg[:240], eid) for eid in event_ids],
+            )
+            conn.commit()
+        finally:
+            conn.close()
+
+    def count_pending_cloud_events(self) -> int:
+        conn = self._connect()
+        try:
+            row = conn.execute("SELECT COUNT(*) FROM cloud_queue WHERE status = 'pending'").fetchone()
+            return int(row[0]) if row else 0
+        finally:
+            conn.close()
+
+    def fetch_hardware_history_for_import(self, limit: int = 500) -> List[Dict[str, Any]]:
+        """读取本地真实硬件历史事件（排除模拟会话与 HEARTBEAT/PARSE_ERROR），供手动导入。"""
+        self.flush()
+        conn = self._connect()
+        try:
+            rows = conn.execute(
+                """
+                SELECT e.*
+                FROM events e
+                LEFT JOIN sessions s ON e.session_id = s.id
+                WHERE COALESCE(s.is_simulated, 0) = 0
+                  AND e.event_type NOT IN ('HEARTBEAT', 'PARSE_ERROR')
+                  AND e.uptime_ms IS NOT NULL
+                  AND e.system_state IS NOT NULL
+                ORDER BY e.id ASC
+                LIMIT ?
+                """,
+                (limit,),
+            ).fetchall()
+            return [dict(r) for r in rows]
+        finally:
+            conn.close()
 
     def close(self) -> None:
         self._write_q.put(None)

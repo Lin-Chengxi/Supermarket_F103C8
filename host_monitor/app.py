@@ -8,6 +8,7 @@ import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 from typing import Dict, Optional
 
+from cloud_sync import CloudConfig, CloudSyncWorker
 from protocol import TelemetryFrame, parse_telemetry_line
 from serial_worker import SerialReaderThread, SimulatorThread, list_serial_ports
 from storage import MonitorStorage
@@ -54,7 +55,10 @@ class SecurityMonitorApp:
 
         base_dir = os.path.dirname(os.path.abspath(__file__))
         db_path = os.path.join(base_dir, "data", "security_monitor.db")
+        cloud_cfg_path = os.path.join(base_dir, "config", "cloud_config.json")
         self.storage = MonitorStorage(db_path)
+        self.cloud_sync = CloudSyncWorker(self.storage, cloud_cfg_path)
+        self.last_frame: Optional[TelemetryFrame] = None
 
         self.rx_queue: "queue.Queue" = queue.Queue()
         self.worker: Optional[object] = None
@@ -147,6 +151,40 @@ class SecurityMonitorApp:
         ttk.Label(conn_box, textvariable=self.var_last_comm).grid(row=0, column=6, sticky=tk.E, padx=(12, 0))
         conn_box.columnconfigure(6, weight=1)
 
+        # 1.5 云端同步配置与状态区（V0.5，可独立关闭）
+        cloud_box = ttk.LabelFrame(main, text="云端数据同步（V0.5，模拟模式默认不上传）", padding=8)
+        cloud_box.pack(fill=tk.X, pady=(0, 8))
+
+        cfg = self.cloud_sync.get_config()
+        self.var_cloud_enabled = tk.BooleanVar(value=cfg.enabled)
+        self.var_cloud_url = tk.StringVar(value=cfg.server_url)
+        self.var_cloud_device = tk.StringVar(value=cfg.device_id)
+        self.var_cloud_key = tk.StringVar(value=cfg.api_key)
+
+        ttk.Checkbutton(
+            cloud_box, text="启用同步", variable=self.var_cloud_enabled, command=self._save_cloud_config
+        ).grid(row=0, column=0, padx=(0, 8), sticky=tk.W)
+        ttk.Label(cloud_box, text="服务器：").grid(row=0, column=1, sticky=tk.W)
+        ttk.Entry(cloud_box, textvariable=self.var_cloud_url, width=26).grid(row=0, column=2, padx=(0, 8))
+        ttk.Label(cloud_box, text="设备编号：").grid(row=0, column=3, sticky=tk.W)
+        ttk.Entry(cloud_box, textvariable=self.var_cloud_device, width=18).grid(row=0, column=4, padx=(0, 8))
+        ttk.Label(cloud_box, text="API 密钥：").grid(row=0, column=5, sticky=tk.W)
+        ttk.Entry(cloud_box, textvariable=self.var_cloud_key, width=18, show="*").grid(row=0, column=6, padx=(0, 8))
+        ttk.Button(cloud_box, text="保存配置", command=self._save_cloud_config).grid(row=0, column=7, padx=3)
+        ttk.Button(cloud_box, text="导入历史", command=self._import_cloud_history).grid(row=0, column=8, padx=3)
+
+        self.var_cloud_status = tk.StringVar(value="云端状态：云端同步已关闭")
+        self.var_cloud_last = tk.StringVar(value="最近同步：--")
+        self.var_cloud_pending = tk.StringVar(value="待上传：0")
+        self.var_cloud_err = tk.StringVar(value="")
+
+        st_row = ttk.Frame(cloud_box)
+        st_row.grid(row=1, column=0, columnspan=9, sticky="ew", pady=(6, 0))
+        ttk.Label(st_row, textvariable=self.var_cloud_status).pack(side=tk.LEFT, padx=(0, 14))
+        ttk.Label(st_row, textvariable=self.var_cloud_last).pack(side=tk.LEFT, padx=(0, 14))
+        ttk.Label(st_row, textvariable=self.var_cloud_pending).pack(side=tk.LEFT, padx=(0, 14))
+        tk.Label(st_row, textvariable=self.var_cloud_err, fg="#DC2626").pack(side=tk.LEFT)
+
         # 中部：左侧实时状态区 + 右侧时间信息区
         mid = ttk.Frame(main)
         mid.pack(fill=tk.X, pady=(0, 8))
@@ -232,6 +270,11 @@ class SecurityMonitorApp:
         ttk.Button(toolbar, text="查询历史", command=self.query_history).pack(side=tk.LEFT, padx=3)
         ttk.Button(toolbar, text="实时模式", command=self.switch_live_mode).pack(side=tk.LEFT, padx=3)
         ttk.Button(toolbar, text="导出 CSV", command=self.export_csv).pack(side=tk.LEFT, padx=3)
+
+        self.var_hide_hb = tk.BooleanVar(value=True)
+        ttk.Checkbutton(
+            toolbar, text="隐藏 HEARTBEAT 心跳", variable=self.var_hide_hb
+        ).pack(side=tk.LEFT, padx=(10, 4))
 
         self.var_view_mode = tk.StringVar(value="当前视图：实时事件流")
         ttk.Label(toolbar, textvariable=self.var_view_mode).pack(side=tk.RIGHT)
@@ -338,6 +381,7 @@ class SecurityMonitorApp:
                 note = "用户主动断开串口连接"
                 self.storage.log_event(self.session_id, fmt_dt(now), "USER_DISCONNECT", note=note)
                 self._append_tree_row(fmt_dt(now), "USER_DISCONNECT", "--", "--", "--", "--", "--", "--", "--", "--", note)
+                self._submit_cloud_lifecycle_event("USER_DISCONNECT", fmt_dt(now))
             self.session_id = None
 
         self.is_connected = False
@@ -412,6 +456,14 @@ class SecurityMonitorApp:
                     str(self.last_uptime_ms or "--"),
                     note,
                 )
+                self._submit_cloud_lifecycle_event("HEARTBEAT_TIMEOUT", fmt_dt(now_dt))
+
+        # 刷新云端同步状态栏（非阻塞）
+        cs = self.cloud_sync.get_status()
+        self.var_cloud_status.set(f"云端状态：{cs.status_text}")
+        self.var_cloud_last.set(f"最近同步：{cs.last_sync_at}")
+        self.var_cloud_pending.set(f"待上传：{cs.pending_count}")
+        self.var_cloud_err.set(f"失败信息：{cs.last_error}" if cs.last_error else "")
 
         self.root.after(250, self._tick_status)
 
@@ -479,6 +531,7 @@ class SecurityMonitorApp:
 
         self.device_online = True
         self.last_uptime_ms = frame.uptime_ms
+        self.last_frame = frame
         self._set_badge("设备在线（模拟）" if self.is_simulated else "设备在线", "#16A34A")
 
         if frame.event == "ALARM_START":
@@ -519,6 +572,21 @@ class SecurityMonitorApp:
             str(frame.uptime_ms),
             note,
         )
+        # 转发真实设备事件至云端异步同步模块（模拟模式由 cloud_sync 拒绝上传）
+        self.cloud_sync.submit_event(
+            event=frame.event,
+            event_time=ts_str,
+            uptime_ms=frame.uptime_ms,
+            system=frame.system,
+            tag=frame.tag,
+            ir=frame.ir,
+            alarm=frame.alarm,
+            count=frame.count,
+            flow=frame.flow,
+            servo=frame.servo,
+            is_simulated=self.is_simulated,
+            source="simulator" if self.is_simulated else "hardware",
+        )
 
     def _update_status_cards(self, frame: TelemetryFrame) -> None:
         self.var_system.set(frame.system)
@@ -538,8 +606,9 @@ class SecurityMonitorApp:
     def _append_tree_row(self, *values) -> None:
         if self.history_mode:
             return
-        # 实时模式下也遵循当前事件类型筛选
         ev_filter = self.var_filter_event.get()
+        if ev_filter == "ALL" and self.var_hide_hb.get() and values[1] == "HEARTBEAT":
+            return
         if ev_filter != "ALL" and values[1] != ev_filter:
             return
         self.tree.insert("", 0, values=values)
@@ -551,7 +620,12 @@ class SecurityMonitorApp:
     def query_history(self) -> None:
         ev = self.var_filter_event.get()
         date_str = self.var_filter_date.get().strip()
-        rows = self.storage.query_events(event_type=ev, date_prefix=date_str, limit=500)
+        rows = self.storage.query_events(
+            event_type=ev,
+            date_prefix=date_str,
+            limit=500,
+            exclude_heartbeat=self.var_hide_hb.get(),
+        )
         self.history_mode = True
         self.var_view_mode.set(f"当前视图：历史查询（共 {len(rows)} 条）")
         for item in self.tree.get_children():
@@ -598,9 +672,47 @@ class SecurityMonitorApp:
         count = self.storage.export_csv(path, event_type=ev, date_prefix=date_str)
         messagebox.showinfo("导出完成", f"已导出 {count} 条记录至：\n{path}")
 
+    # ---------------- 云端同步操作 ----------------
+    def _save_cloud_config(self) -> None:
+        cfg = CloudConfig(
+            enabled=self.var_cloud_enabled.get(),
+            server_url=self.var_cloud_url.get().strip(),
+            device_id=self.var_cloud_device.get().strip(),
+            api_key=self.var_cloud_key.get().strip(),
+            heartbeat_interval_sec=self.cloud_sync.get_config().heartbeat_interval_sec,
+        )
+        self.cloud_sync.update_config(cfg, persist=True)
+
+    def _import_cloud_history(self) -> None:
+        if not messagebox.askyesno(
+            "确认手动导入历史",
+            "将把本地数据库中真实硬件产生的历史关键事件（自动排除模拟数据与心跳）加入云端待上传队列，是否继续？",
+        ):
+            return
+        imported = self.cloud_sync.import_historical_events(limit=500)
+        messagebox.showinfo("导入完成", f"已将 {imported} 条本地历史记录加入待上传队列（服务端自动按 event_id 去重）。")
+
+    def _submit_cloud_lifecycle_event(self, event_name: str, ts_str: str) -> None:
+        f = self.last_frame
+        self.cloud_sync.submit_event(
+            event=event_name,
+            event_time=ts_str,
+            uptime_ms=f.uptime_ms if f else (self.last_uptime_ms or 0),
+            system=f.system if f else "NORMAL",
+            tag=f.tag if f else False,
+            ir=f.ir if f else False,
+            alarm=f.alarm if f else False,
+            count=f.count if f else 0,
+            flow=f.flow if f else 0,
+            servo=f.servo if f else 90,
+            is_simulated=self.is_simulated,
+            source="simulator" if self.is_simulated else "hardware",
+        )
+
     def _on_close(self) -> None:
         if self.is_connected:
             self.disconnect(user_initiated=True)
+        self.cloud_sync.stop()
         self.storage.close()
         self.root.destroy()
 
